@@ -12,14 +12,11 @@ Building the income statement, balance sheet and cash flow statement **from scra
 3. [Data](#3-data)
 4. [Architecture](#4-architecture)
 5. [Repository contents](#5-repository-contents)
-6. [How to run](#6-how-to-run)
-7. [How the financial statements are built](#7-how-the-financial-statements-are-built)
-8. [Data validation framework](#8-data-validation-framework)
-9. [Results](#9-results)
-10. [Issues found and fixed](#10-issues-found-and-fixed)
-11. [Excel model and group consolidation](#11-excel-model-and-group-consolidation)
-12. [Skills demonstrated](#12-skills-demonstrated)
-13. [Roadmap](#13-roadmap)
+6. [How the financial statements are built](#7-how-the-financial-statements-are-built)
+7. [Data validation framework](#8-data-validation-framework)
+8. [Results](#9-results)
+9. [Excel model and group consolidation](#11-excel-model-and-group-consolidation)
+10. [Skills demonstrated](#12-skills-demonstrated)
 
 ---
 
@@ -112,51 +109,9 @@ Design choices:
 | `ERP data validation.sql` | The validation framework: checks A1–A8 (source data), B1–B3 (trial balance) and C0–C6 (statements), plus the combined report |
 
 ---
+## 6. How the financial statements are built
 
-## 6. How to run
-
-Requirements: SQL Server (Express is enough) and SQL Server Management Studio.
-
-1. Create a database, e.g. `Alpenwerk_ERP_Extract`.
-2. Run the scripts **in this order** (each view depends on the ones before it):
-
-   | Step | Script | Creates |
-   |---|---|---|
-   | 1 | `Load tables to database.sql` | ERP tables |
-   | 2 | `Period Table.sql` | `dbo.Periods` |
-   | 3 | `Trial balance view.sql` | `dbo.vw_TB` |
-   | 4 | `AccountMapping.sql` | `dbo.vw_AccountMapping` |
-   | 5 | `IS.sql`, `BS.sql`, `CF.sql` | `dbo.vw_IS`, `dbo.vw_BS`, `dbo.vw_CF` |
-   | 6 | `ERP data validation.sql` | check views and the validation report |
-
-3. Run the validation report:
-   ```sql
-   SELECT * FROM dbo.chk_C_all ORDER BY check_id;
-   ```
-4. Display a statement, e.g. the income statement of DE01:
-   ```sql
-   SELECT LineName,
-          SUM(CASE WHEN Period = 'FY23'  THEN Amount END) AS FY23,
-          SUM(CASE WHEN Period = 'FY24'  THEN Amount END) AS FY24,
-          SUM(CASE WHEN Period = 'FY25'  THEN Amount END) AS FY25,
-          SUM(CASE WHEN Period = 'YTD26' THEN Amount END) AS YTD26
-   FROM dbo.vw_IS
-   WHERE DataAreaId = 'DE01'
-   GROUP BY LineOrder, LineName
-   ORDER BY LineOrder;
-   ```
-
-Recommended index for performance:
-```sql
-CREATE INDEX ix_gl_tb ON dbo.GeneralJournalAccountEntry (DataAreaId, MainAccount, AccountingDate)
-    INCLUDE (AccountingCurrencyAmount, PeriodCode);
-```
-
----
-
-## 7. How the financial statements are built
-
-### 7.1 Trial balance – `vw_TB`
+### 6.1 Trial balance – `vw_TB`
 
 The trial balance answers two different questions, so it has two columns:
 
@@ -165,39 +120,14 @@ The trial balance answers two different questions, so it has two columns:
 | `Activity` | What happened **during** the period? (feeds the IS) | P&L accounts only, postings from start to end date, **closing entries excluded** |
 | `Balance` | What is the balance **at the end** of the period? (feeds the BS) | All accounts, everything posted up to the end date |
 
-```sql
-WITH grid AS (                                  -- every entity x account x period: 3 x 53 x 5 = 795 rows
-    SELECT le.DataAreaId, mc.MainAccountId AS MainAccount, mc.Name, mc.Type,
-           p.Period, p.StartDate, p.EndDate, p.SortOrder
-    FROM dbo.LegalEntities le
-    CROSS JOIN dbo.MainAccounts mc
-    CROSS JOIN dbo.Periods p
-)
-SELECT g.*,
-       COALESCE(SUM(CASE WHEN g.Type = 'Profit and loss' AND g.StartDate IS NOT NULL
-                          AND gl.AccountingDate >= g.StartDate AND gl.PeriodCode <> 'Closing'
-                         THEN gl.AccountingCurrencyAmount END), 0) AS Activity,
-       COALESCE(SUM(gl.AccountingCurrencyAmount), 0)              AS Balance
-FROM grid g
-LEFT JOIN dbo.GeneralJournalAccountEntry gl
-       ON gl.DataAreaId = g.DataAreaId AND gl.MainAccount = g.MainAccount
-      AND gl.AccountingDate <= g.EndDate        -- range join: cumulative balance
-GROUP BY ...
-```
-
-Key points:
-- **`CROSS JOIN` grid:** every account appears in every period, even without postings, like the fixed rows of a spreadsheet trial balance.
-- **Closing entries:** on 31 December the ERP reverses every P&L account into retained earnings. Including them would make every full-year income statement show zero profit, so `Activity` excludes them; `Balance` keeps them.
-- **P&L balances are kept on purpose:** before the year-end close (YTD Sep-26) the profit still sits in the P&L accounts. The balance sheet's *current year earnings* line and the cash flow's dividend calculation depend on it.
-
-### 7.2 Account mapping – `vw_AccountMapping`
+### 6.2 Account mapping – `vw_AccountMapping`
 
 Derived from the chart of accounts (no manual table to maintain):
 - statement line and presentation order (PP&E split into **cost** and **accumulated depreciation** for the cash flow);
 - presentation sign: assets as stored, liabilities / equity / P&L multiplied by −1;
 - cash flow line and section (operating, investing, financing).
 
-### 7.3 Income statement – `vw_IS`
+### 6.3 Income statement – `vw_IS`
 
 - Line amount = −Σ `Activity` (revenue positive, costs negative).
 - **Subtotals are running totals** of the lines above them, built with a window function:
@@ -215,13 +145,13 @@ SUM(Amount) OVER (PARTITION BY DataAreaId, Period ORDER BY LineOrder
 | Profit before tax | financial result |
 | Net income | income tax |
 
-### 7.4 Balance sheet – `vw_BS`
+### 6.4 Balance sheet – `vw_BS`
 
 - Line amount = presentation sign × Σ `Balance`.
 - **Current year earnings** = −Σ P&L balances: 0 at every 31 December (after the close), the YTD profit at 30 September 2026.
 - Section totals for assets, liabilities and equity.
 
-### 7.5 Cash flow statement (indirect method) – `vw_CF`
+### 6.5 Cash flow statement (indirect method) – `vw_CF`
 
 Every line is derived from balance-sheet movements:
 
@@ -245,7 +175,7 @@ t.Balance - LAG(t.Balance) OVER (PARTITION BY t.DataAreaId, t.MainAccount
 
 ---
 
-## 8. Data validation framework
+## 7. Data validation framework
 
 Every check returns **one row in the same format**, so all checks stack into one report:
 
@@ -293,7 +223,7 @@ Design rules:
 
 ---
 
-## 9. Results
+## 8. Results
 
 ### Validation report
 
@@ -335,23 +265,7 @@ All source-data (A1–A8) and trial-balance (B1–B3) checks pass as well.
 The net change equals the movement of the bank account in the ledger (check C3).
 
 ---
-
-## 10. Issues found and fixed
-
-The checks caught real errors during development – which is exactly what they are for:
-
-| Symptom | Root cause | Fix | Caught by |
-|---|---|---|---|
-| Wrong depreciation, inventories and other payables in the cash flow; single-account lines correct | `LAG` partitioned by statement line instead of account, so it compared balances of *different* accounts | `PARTITION BY DataAreaId, MainAccount`, then sum per line | Comparison with independent figures, C3 |
-| Cash flow off by exactly the YTD net income in Sep-26 only; full years correct | P&L balances excluded from the trial balance, so the unclosed profit was missing from the dividend calculation | Keep `Balance` for **all** accounts in `vw_TB` | C3 (open period only) |
-| A check returned 0 items tested and NULL failures | Typo in a statement line name used as a filter | Consistent line names; checks now report `FAIL - no data tested` | C2 |
-| Full-year net income showed as zero | Closing entries included in P&L activity | Filter `PeriodCode <> 'Closing'` | B2 |
-
-Lesson: a check that passes for closed years can still fail in the open period – **always test every period, including the one not yet closed**.
-
----
-
-## 11. Excel model and group consolidation
+## 8. Excel model and group consolidation
 
 A companion Excel model takes the same ledger to **consolidated group statements in CHF**:
 - subsidiaries translated under IAS 21 (balance sheet at closing rate, P&L and cash flows at average rate, equity at historical rate);
@@ -371,7 +285,7 @@ A companion Excel model takes the same ledger to **consolidated group statements
 
 ---
 
-## 12. Skills demonstrated
+## 9. Skills demonstrated
 
 | Area | Detail |
 |---|---|
@@ -381,17 +295,4 @@ A companion Excel model takes the same ledger to **consolidated group statements
 | Consolidation (Excel) | IAS 21 translation and CTA, intercompany revaluation and eliminations, unrealised profit in inventory, equity roll-forward, IAS 7 FX effect on cash |
 
 ---
-
-## 13. Roadmap
-
-- [x] Trial balance, IS, BS and CF per entity in SQL
-- [x] Source-data, trial-balance and statement validation (A1–C6)
-- [x] Group consolidation in Excel (IAS 21, eliminations, CTA)
-- [ ] Consolidation in SQL (translation and eliminations as views)
-- [ ] Driver-based three-statement forecast Q4 2026 – FY2028
-- [ ] Budget vs actual with price / volume / mix analysis
-- [ ] Scenario and Monte Carlo analysis of FX and volume risk
-
----
-
-**Author:** [Your name] · [LinkedIn](https://www.linkedin.com/) · [Portfolio](https://example.com)
+**Author:** [Huong Tran] 
