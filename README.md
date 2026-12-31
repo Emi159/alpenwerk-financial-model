@@ -2,7 +2,7 @@
 
 **Alpenwerk Group – Multi-Entity Financial Statements, Consolidation & SQL Data Validation**
 
-Building the income statement, balance sheet and cash flow statement **from scratch in SQL Server**, starting from ~363,000 raw general-ledger lines of an ERP extract, and proving every number with an automated validation framework.
+Building the income statement, balance sheet and cash flow statement **from scratch in SQL Server**, starting from ~363,000 raw general-ledger lines of an ERP extract, and proving every number with an automated validation framework. A separate Excel file (Excel modelling – Portfolio) contains the same work done in Excel, together with the consolidated group statements.
 
 ---
 
