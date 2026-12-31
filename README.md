@@ -265,7 +265,7 @@ All source-data (A1–A8) and trial-balance (B1–B3) checks pass as well.
 The net change equals the movement of the bank account in the ledger (check C3).
 
 ---
-## 8. Excel model and group consolidation
+## 9. Excel model and group consolidation
 
 A companion Excel model takes the same ledger to **consolidated group statements in CHF**:
 - subsidiaries translated under IAS 21 (balance sheet at closing rate, P&L and cash flows at average rate, equity at historical rate);
@@ -285,7 +285,7 @@ A companion Excel model takes the same ledger to **consolidated group statements
 
 ---
 
-## 9. Skills demonstrated
+## 10. Skills demonstrated
 
 | Area | Detail |
 |---|---|
